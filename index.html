@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Fraction Kitchen</title>
+<meta name="claude:search" content="Fraction Kitchen is a 3D Overcooked-style cooking game for Primary 5 pupils. Run a soup restaurant, compare tomato stalls, pour measuring cups to match orders and serve customers. Colourful top-down kitchen with keyboard and touch controls, three levels and upgrades.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--ink:#3b2314;--cream:#fff4dc;--gold:#ffb703;--red:#e4572e}
+html,body{height:100%;margin:0;background:#2a1a12;color:var(--cream);font-family:Fredoka,'Trebuchet MS',sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#stage{position:relative;background:#000}
+canvas{width:100%;height:100%;display:block}
+#hud{position:absolute;left:0;top:0;width:100%;height:2.6em;display:flex;align-items:center;gap:.9em;padding:0 .8em;box-sizing:border-box;font-weight:700;font-size:1em;background:linear-gradient(#2a1a12e6,#2a1a1299)}
+#hud .sp{flex:1}
+button{font-family:inherit;cursor:pointer;border:0}
+.ib{background:#ffffff22;color:#fff;border-radius:.6em;font-size:1em;padding:.15em .55em}
+.btn{background:var(--gold);color:var(--ink);font-weight:700;font-size:1.1em;padding:.5em 1.2em;border-radius:2em;margin:.3em;box-shadow:0 .2em 0 #b57d00}
+.btn:active{transform:translateY(.15em);box-shadow:0 .05em 0 #b57d00}.btn.off{opacity:.45}
+#cups{position:absolute;left:50%;bottom:.5em;transform:translateX(-50%);display:flex;gap:.5em;align-items:center;background:#2a1a12cc;padding:.4em .7em;border-radius:1em}
+#cups small{opacity:.8;margin-right:.3em}
+.cup{background:#fff4dc;color:var(--ink);border-radius:.7em;padding:.2em .6em;font-size:1.05em;font-weight:700;border:.18em solid transparent;display:flex;align-items:center;gap:.3em}
+.cup.sel{border-color:var(--red);background:#ffd9a0;transform:translateY(-.25em)}
+.f{display:inline-flex;flex-direction:column;align-items:center;line-height:1;font-style:normal;font-size:.9em}
+.f i{font-style:normal}.f i:first-child{border-bottom:.12em solid currentColor;padding:0 .15em}
+#joy,#act{display:none;position:absolute;bottom:1em;touch-action:none}
+.touch #joy,.touch #act{display:block}
+#joy{left:1em;width:7em;height:7em;border-radius:50%;background:#ffffff26;border:.2em solid #ffffff55}
+#knob{position:absolute;left:2.25em;top:2.25em;width:2.5em;height:2.5em;border-radius:50%;background:#fff9}
+#act{right:1em;width:5.5em;height:5.5em;border-radius:50%;background:var(--red);color:#fff;font-size:1.1em;font-weight:700;border:.2em solid #fff8}
+#ov{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#1a0e08d9}
+#ov .card{background:var(--cream);color:var(--ink);border-radius:1.4em;padding:1.1em 1.6em;max-width:34em;max-height:92%;overflow:auto;text-align:center;box-shadow:0 .5em 2em #000a}
+#ov h1{margin:.1em 0;font-size:2em;color:var(--red)}#ov h2{margin:.2em 0}
+#ov p,#ov li{font-size:.95em;line-height:1.35}#ov ul{text-align:left;margin:.4em 0}
+table{margin:.5em auto;border-collapse:collapse;font-size:1em}td{padding:.2em .8em;text-align:left}td:last-child{text-align:right;font-weight:700}
+.cup{flex-direction:column;gap:.15em}.cb{display:block;width:2.6em;height:.45em;background:#0003;border-radius:1em;overflow:hidden}.cb b{display:block;height:100%;background:#e53935}</style></head><body>
+<div id="wrap"><div id="stage">
+<canvas id="c"></canvas>
+<div id="hud"><span id="hl"></span><span class="sp"></span><span id="hm"></span><span id="ht"></span><span id="ho"></span><span id="hs"></span>
+<button class="ib" id="bw">📏</button><button class="ib" id="bp">⏸</button><button class="ib" id="br">🔄</button><button class="ib" id="bs">🔊</button></div>
+<div id="cups"></div>
+<div id="joy"><div id="knob"></div></div><button id="act">GO</button>
+<div id="ov"></div>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),cv=$('#c'),ctx=cv.getContext('2d'),W=960,H=660,T=60,OY=60;
+cv.width=W;cv.height=H;
+const stage=$('#stage');
+function fit(){const s=Math.min(innerWidth/W,innerHeight/H);stage.style.width=W*s+'px';stage.style.height=H*s+'px';stage.style.fontSize=16*s+'px'}
+addEventListener('resize',fit);fit();
+if('ontouchstart' in window||navigator.maxTouchPoints>0)document.body.classList.add('touch');
+const gcd=(a,b)=>b?gcd(b,a%b):a,rnd=a=>a[Math.random()*a.length|0];
+// ---------- audio ----------
+let AC,muted=false;
+function snd(f,d=.1,t='sine',v=.12,s=0){if(muted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime+s;o.type=t;o.frequency.value=f;g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g);g.connect(AC.destination);o.start(n);o.stop(n+d)}catch(e){}}
+const sfx={pick:()=>snd(520,.08,'triangle'),pour:()=>{snd(300,.15,'sawtooth',.05);snd(380,.1,'sine',.06,.05)},ok:()=>[523,659,784,1047].forEach((f,i)=>snd(f,.18,'triangle',.14,i*.08)),bad:()=>snd(150,.25,'square',.08),chop:()=>snd(700,.04,'square',.05)};
+// ---------- data ----------
+// All quantities are whole units of 1/D bowl, so every fraction shown has denominator <= 12 and sums stay within 1 whole.
+const ING=[{e:'🍅',n:'Tomato',c:'#e53935'},{e:'🎃',n:'Pumpkin',c:'#f58a1f'},{e:'🥬',n:'Spinach',c:'#4caf50'}];
+const LV=[
+{n:'Soup School',tut:1,D:4,cups:[2,1],tg:[2],lots:[4,4,4],slots:1,time:900,goal:2,pat:9999,tbl:0,top:{T:[1,3,5],c:[8],o:[10],w:[12],x:[13]},info:'Learn to move, shop, chop, cook and serve. You will also meet your first equivalent fractions: ½ and 2/4 are the same amount!'},
+{n:'Quarter Café',D:4,cups:[2,1],tg:[1,2,3],lots:[1,2,3,4],slots:1,time:150,goal:4,pat:70,tbl:3,top:{T:[2,4,6],c:[8],o:[10],w:[12],x:[13]},info:'NEW: the stalls sell different fractions of a basket – compare and pick the most tomatoes. NEW: tables on the left store items for later! NEW: the 🍪 snack stand ($5, beside the customer counters) buys a waiting customer 15 more seconds.'},
+{n:'Sixths Corner',D:6,cups:[3,2,1],tg:[2,3,4,5],lots:[1,2,3,4,5],slots:2,time:160,goal:5,pat:60,tbl:4,top:{T:[1,3,5],c:[7],o:[9],w:[11],x:[13]},info:'NEW: two customers at once, with thirds and sixths. Watch the fraction wall: ⅓ = 2/6.'},
+{n:'Pumpkin Patch',D:6,ings:[0,1],cups:[3,2,1],tg:[1,2,3,4,5],lots:[1,2,3,4,5],slots:2,time:170,goal:6,pat:55,tbl:5,top:{T:[1,3],P:[5,7],c:[9],o:[10,12],w:[11],x:[13]},info:'NEW: pumpkin soup 🎃 and two pots. Each pot holds ONE soup type, and orders show which soup the customer wants.'},
+{n:'Twelfths Bistro',D:12,ings:[0,1],cups:[6,4,3,2,1],tg:[3,4,5,6,7,8,9,10,11],lots:[3,4,5,6,7,8,9],slots:3,time:180,goal:7,pat:50,tbl:6,top:{T:[1,3],P:[5,7],c:[9,11],x:[13]},bot:{o:[4,6],w:[9]},info:'NEW: twelfths, three customers and a second chopping board. Mix cups – 1/6 + 1/12 = 1/4!'},
+{n:'Garden Kitchen',D:12,ings:[0,1,2],cups:[6,4,3,2,1],tg:[3,4,5,6,7,8,9,10,11],lots:[3,4,5,6,7,8,9],slots:3,time:190,goal:8,pat:45,tbl:7,top:{T:[1,3],P:[5,7],G:[9,11],x:[13]},bot:{c:[3,5],o:[7,9,11],w:[13]},info:'NEW: spinach soup 🥬 and three pots. Plan which pot makes which soup!'},
+{n:'Grand Finale',D:12,ings:[0,1,2],cups:[6,4,3,2,1],tg:[3,4,5,6,7,8,9,10,11],lots:[3,4,5,6,7,8,9],slots:3,time:210,goal:10,pat:38,tbl:8,top:{T:[1,3],P:[5,7],G:[9,11],c:[13]},bot:{c:[2,4],o:[6,8,10],w:[12],x:[13]},info:'The busiest kitchen! Three soups, three pots, three chopping boards and impatient customers.'}];
+let wall=true,mode='timer';const PM=()=>mode==='chill'?3:mode==='timer'?1.25:1;
+const TUT=[
+['👋 Walk to the glowing tomato stall (WASD / joystick)','stall',()=>{const t=getTarget();return t&&t.k==='stall'}],
+['Press SPACE (or GO) to buy tomatoes 🍅','stall',()=>P.held&&P.held.t==='tom'],
+['Take them to the chopping board and press SPACE','chop',()=>S.find(q=>q.k==='chop').item||(P.held&&P.held.ch)],
+['Wait while they chop, then pick them up again','chop',()=>P.held&&P.held.ch],
+['Tip the tomatoes into the pot 🍲','pot',()=>R.pot>0],
+['Grab a clean bowl 🥣','bowls',()=>P.held&&P.held.t==='bowl'],
+['The customer wants ½ a bowl. Choose the ½ cup (key 1) and pour at the pot','pot',()=>P.held&&P.held.a===2],
+['Serve it at the counter ✅','ctr',()=>R.done>=1],
+['Same order! Now use the ¼ cup (key 2) TWICE. Watch the fraction wall: 2/4 = ½',()=>P.held?'pot':'bowls',()=>P.held&&P.held.a===2&&R.lp===1],
+['Same amount, different cups! Serve it ✅','ctr',()=>R.done>=2]];
+let G={lv:0,money:20,up:{boots:0,chop:0}},R,S,P,L,state='menu',last=0,TS=[],FX=[];
+const K={};let jx=0,jy=0;
+const red=(u,D)=>{const g=gcd(u,D);return[u/g,D/g]};
+const mixed=(u,D)=>{const w=Math.floor(u/D),r=u%D;const [n,d]=red(r,D);return r===0?''+w:(w?w+' ':'')+n+'/'+d};
+const fh=(u,D)=>{const [n,d]=red(u,D);return n===0?'0':n===d?'1':`<span class=f><i>${n}</i><i>${d}</i></span>`};
+// ---------- setup ----------
+function rollAll(){const a=[...L.lots].sort(()=>Math.random()-.5);R.lots=a.slice(0,3)}
+const price=u=>Math.max(1,Math.round(u/L.D*8));
+function build(){S=[];const q=L.pos;q.st.forEach((p,i)=>S.push({k:'stall',x:p[0],y:p[1],i}));S.push({k:'chop',x:q.chop[0],y:q.chop[1],item:null,p:0},{k:'pot',x:q.pot[0],y:q.pot[1]},{k:'bowls',x:q.bowls[0],y:q.bowls[1]},{k:'bin',x:q.bin[0],y:q.bin[1]});for(let i=0;i<L.slots;i++)S.push({k:'ctr',x:14,y:2+2*i,i});L.blocks.forEach(b=>S.push({k:'blk',x:b[0],y:b[1]}))}
+function buildCups(){$('#cups').innerHTML='<small>🥄 Cup:</small>'+L.cups.map((u,i)=>`<button class="cup${i==R.cup?' sel':''}" data-i="${i}">🥛${fh(u,L.D)}<span class=cb><b style="width:${100*u/L.D}%"></b></span></button>`).join('');document.querySelectorAll('.cup').forEach(b=>b.onclick=()=>{R.cup=+b.dataset.i;buildCups();sfx.pick()})}
+function startLevel(i){G.lv=i;L=LV[i];R={pot:0,cust:[],sp:[0,2,4],lots:[],time:L.time,done:0,earned:0,waste:0,pours:0,dec:0,best:0,served:0,missed:0,cup:0,bonus:0,ts:0,eq:0,eqL:[],lp:0};build();rollAll();P={x:400,y:480,fx:0,fy:1,held:null,bob:0};TS=[];FX=[];buildCups();state='brief';showOv(`<h2>${i?'Level '+i+': ':''}${L.n}</h2><p>${L.info}</p><button class="btn" onclick="closeOv();state='play'">Let's cook!</button>`)}
+function toast(txt,x=P.x,y=P.y-40,life=1.4){TS.push({txt,x,y,t:0,life})}
+// ---------- overlays ----------
+const ov=$('#ov');
+function showOv(h){ov.innerHTML='<div class="card">'+h+'</div>';ov.style.display='flex'}
+function closeOv(){ov.style.display='none'}
+function menu(){state='menu';showOv(`<h1>🍅 Fraction Kitchen</h1><p><b>Run the soup restaurant!</b> Serve each customer exactly the portion they order.</p>
+<ul><li>🍅 <b>Stalls</b>: buy tomatoes. Each stall sells a different fraction of a basket – compare them!</li><li>🔪 <b>Chop</b> them, then tip them into the 🍲 <b>pot</b> (max 1 whole bowl – extra is wasted).</li><li>🥣 Take a <b>bowl</b>, choose a <b>cup</b> below, and pour from the pot until it matches the order. Different cups can make the same fraction (½ = 2/4 = 3/6)!</li><li>📏 The <b>fraction wall</b> (bottom-left, key F) shows your bowl in every kind of fraction – equal amounts line up!</li><li>✅ Serve at the counter. Quick, exact service earns bigger tips. 🗑️ bins waste sauce.</li></ul>
+<p><b>Move</b> WASD / arrows · <b>Act</b> Space or E · <b>Cups</b> keys 1–5 · <b>Pause</b> P<br>Touch: joystick + GO button.</p>
+<button class="btn" onclick="G={lv:0,money:20,up:{boots:0,chop:0}};startLevel(0)">Start Cooking!</button>`)}
+function pauseGame(){if(state!=='play')return;state='pause';showOv(`<h2>Paused</h2><button class="btn" onclick="resume()">Resume</button><button class="btn" onclick="startLevel(G.lv)">Restart level</button><button class="btn" onclick="menu()">Main menu</button>`)}
+function resume(){closeOv();state='play'}
+function end(win){state='end';const sat=R.served+R.missed?R.served/(R.served+R.missed):1;if(win){R.bonus=Math.floor(R.time/5);G.money+=R.bonus;R.earned+=R.bonus}
+const stars=(win?1:0)+(win&&sat>=.75?1:0)+(win&&R.waste<=L.D?1:0);
+const last=G.lv===LV.length-1;if(win){G.done=G.done||{};G.done[G.lv]=1;G.st=G.st||{};G.st[G.lv]=Math.max(G.st[G.lv]||0,stars)}if(win)saveP();const all=[1,2,3,4,5,6].every(i=>G.done&&G.done[i]);
+showOv(`<h2>${win?'Level complete! 🎉':'Time\'s up!'}</h2><div style="font-size:1.8em">${'⭐'.repeat(stars)}${'☆'.repeat(3-stars)}</div>
+<table><tr><td>Orders served</td><td>${R.done} / ${L.goal}</td></tr><tr><td>Money earned</td><td>$${R.earned}${R.bonus?' (incl. $'+R.bonus+' speed bonus)':''}</td></tr><tr><td>Customer satisfaction</td><td>${Math.round(sat*100)}%</td></tr><tr><td>Sauce wasted</td><td>${mixed(R.waste,L.D)} bowl${R.waste>L.D?'s':''}</td></tr><tr><td>Cups poured (adding &amp; subtracting)</td><td>${R.pours}</td></tr>${L.tut?'':`<tr><td>Best stall chosen (comparing)</td><td>${R.best} of ${R.dec}</td></tr>`}<tr><td>Snacks given 🍪</td><td>${R.fed||0}</td></tr><tr><td>Equivalent fractions used</td><td>${R.eq}</td></tr></table>${R.eqL.length?`<p>🔎 You made: <b>${R.eqL.slice(0,3).join(' · ')}</b></p>`:''}
+${win&&!last?shop():''}
+${win?(last?'<h2>👨‍🍳 You are a Fraction Chef!</h2><button class="btn" onclick="menu()">Play again</button>':`<button class="btn" onclick="startLevel(${G.lv+1})">Next level ➜</button>`):`<button class="btn" onclick="startLevel(G.lv)">Try again</button>`}`)}
+const UPMAX={boots:5,chop:2};
+function shop(){const c=k=>25*(G.up[k]+1),b=(k,ic,nm)=>`<button class="btn ${G.up[k]>=UPMAX[k]||G.money<c(k)?'off':''}" onclick="buy('${k}')">${ic} ${nm} Lv${G.up[k]} ${G.up[k]>=UPMAX[k]?'MAX':'$'+c(k)}</button>`;return`<h2>🛒 Kitchen upgrades <small>(you have $${G.money})</small></h2>`+b('boots','👟','Quick shoes')+b('chop','🔪','Sharp knife')}
+function buy(k){const c=25*(G.up[k]+1);if(G.up[k]>=UPMAX[k]||G.money<c)return;G.money-=c;G.up[k]++;sfx.ok();end(true)}
+// ---------- input ----------
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();K[k]=1;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();
+if((k===' '||k==='e')&&!e.repeat)interact();if(k==='p')state==='pause'?resume():pauseGame();if(k==='f')wall=!wall;
+if(state==='play'&&k>='1'&&k<='5'&&L.cups[+k-1]!==undefined){R.cup=+k-1;buildCups()}});
+addEventListener('keyup',e=>K[e.key.toLowerCase()]=0);
+$('#act').addEventListener('pointerdown',e=>{e.preventDefault();interact()});
+const joy=$('#joy'),kn=$('#knob');let jp=null;
+function jm(e){const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=(e.clientX-cx)/(r.width/2),dy=(e.clientY-cy)/(r.width/2);const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}jx=Math.abs(dx)<.15?0:dx;jy=Math.abs(dy)<.15?0:dy;kn.style.transform=`translate(${dx*1.6}em,${dy*1.6}em)`}
+joy.addEventListener('pointerdown',e=>{jp=e.pointerId;joy.setPointerCapture(jp);jm(e)});joy.addEventListener('pointermove',e=>{if(e.pointerId===jp)jm(e)});
+['pointerup','pointercancel'].forEach(n=>joy.addEventListener(n,()=>{jp=null;jx=jy=0;kn.style.transform=''}));
+$('#bp').onclick=()=>state==='pause'?resume():pauseGame();$('#br').onclick=()=>{if(state==='play'||state==='pause')startLevel(G.lv)};
+$('#bw').onclick=()=>wall=!wall;
+$('#bs').onclick=()=>{muted=!muted;$('#bs').textContent=muted?'🔇':'🔊';bgmUpdate()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseGame()});
+// ---------- game logic ----------
+function blocked(x,y){const r=15;if(x<r||x>900-r||y<r||y>600-r)return true;for(const s of S){const cx=Math.max(s.x*T,Math.min(x,s.x*T+T)),cy=Math.max(s.y*T,Math.min(y,s.y*T+T));if(Math.hypot(x-cx,y-cy)<r)return true}return false}
+function interact(){if(state!=='play')return;let best=null,bd=46;for(const s of S){if(s.k==='blk')continue;const cx=Math.max(s.x*T,Math.min(P.x,s.x*T+T)),cy=Math.max(s.y*T,Math.min(P.y,s.y*T+T)),d=Math.hypot(P.x-cx,P.y-cy);if(d<bd){bd=d;best=s}}if(best)act(best)}
+function act(s){const h=P.held,D=L.D,sx=s.x*T+30,sy=s.y*T+30;
+if(s.k==='stall'){if(h)return toast('Hands full!');const u=R.lots[s.i],p=price(u);if(G.money<p)return toast('Need $'+p+'!',sx,sy+30);
+G.money-=p;P.held={t:'tom',u,ch:false};R.dec++;R.dec2=(R.dec2||0)+1;if(u===Math.max(...R.lots))R.best++;toast('-$'+p,sx,sy+30);rollAll();sfx.pick()}
+else if(s.k==='chop'){if(h&&h.t==='tom'&&!h.ch&&!s.item){s.item=h;P.held=null;s.p=0;sfx.pick()}else if(!h&&s.item&&s.item.ch){P.held=s.item;s.item=null;sfx.pick()}else if(h&&h.t==='tom'&&h.ch)toast('Already chopped – to the pot!');else if(!h&&s.item)toast('Still chopping…',sx,sy+30)}
+else if(s.k==='pot'){if(!h)return toast('Bring tomatoes or a bowl',sx,sy+40);if(h.t==='snack')return toast('Snacks are for customers 🍪');
+if(h.t==='tom'){if(!h.ch)return toast('Chop first! 🔪');R.pot+=h.u;if(R.pot>D){const w=R.pot-D;R.waste+=w;R.pot=D;toast('Overflow! Wasted '+mixed(w,D),sx,sy+40);sfx.bad()}else sfx.pour();P.held=null}
+else{const c=L.cups[R.cup];if(R.pot<c)return toast('Not enough sauce in the pot!',sx,sy+40);if(h.a+c>D)return toast('Bowl is full!');R.pot-=c;h.a+=c;R.pours++;R.lp=c;sfx.pour()}}
+else if(s.k==='bowls'){if(h)toast('Hands full!');else{P.held={t:'bowl',a:0};sfx.pick()}}
+else if(s.k==='bin'){if(h){if(h.t!=='snack')R.waste+=h.t==='tom'?h.u:h.a;P.held=null;sfx.bad()}}
+else if(s.k==='ctr'){const c=R.cust[s.i];if(h&&h.t==='snack'){if(!c||c.out)return toast('No customer yet');if(c.snack)return toast('Already enjoying a snack 🍪',sx-40,sy-30);c.snack=1;c.p+=15;c.max=Math.max(c.max,c.p);R.fed=(R.fed||0)+1;P.held=null;toast('🍪 +15s patience!',sx-40,sy-30,1.8);return sfx.ok()}if(!h||h.t!=='bowl')return toast('Bring a bowl of soup!');if(!c||c.out)return toast('No customer yet');
+if(h.a===c.T){const rw=8+4*G.lv+Math.round(15*c.p/c.max);G.money+=rw;R.earned+=rw;R.done++;R.served++;c.out=1.2;c.happy=1;{const [en,ed]=red(h.a,L.D);if(en!==h.a){R.eq++;const q=h.a+'/'+L.D+' = '+en+'/'+ed;if(!R.eqL.includes(q))R.eqL.push(q);toast(q+' ✨ same amount!',sx-70,sy-62,2.6)}}P.held=null;toast('+$'+rw,sx-40,sy-30,1.6);sfx.ok();for(let i=0;i<8;i++)FX.push({x:sx,y:sy,vx:(Math.random()-.5)*160,vy:-60-Math.random()*120,l:1,e:'🪙'})}
+else{toast(h.a<c.T?'Not enough soup 😕':'Too much soup 😮',sx-40,sy-30);sfx.bad()}}}
+function update(dt){if(mode!=='chill')R.time+=mode==='sw'?dt:-dt;R.pot=S.filter(q=>q.k==='pot').reduce((a,q)=>a+q.amt,0);if(L.tut)while(R.ts<TUT.length&&TUT[R.ts][2]())R.ts++;if(R.done>=L.goal)return end(true);if(mode==='timer'&&R.time<=0)return end(false);
+let dx=(K.d||K.arrowright?1:0)-(K.a||K.arrowleft?1:0)+jx,dy=(K.s||K.arrowdown?1:0)-(K.w||K.arrowup?1:0)+jy;const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}
+const sp=168*(1+.15*G.up.boots);if(l>.05){P.fx=dx;P.fy=dy;P.bob+=dt*14;const nx=P.x+dx*sp*dt,ny=P.y+dy*sp*dt;if(!blocked(nx,P.y))P.x=nx;if(!blocked(P.x,ny))P.y=ny}
+S.filter(s=>s.k==='chop').forEach(ch=>{if(ch.item&&!ch.item.ch){ch.p+=dt/(2.4-.6*G.up.chop);if(Math.random()<.15)sfx.chop();if(ch.p>=1){ch.item.ch=true;toast('Chopped!',ch.x*T+30,70)}}});
+for(let i=0;i<L.slots;i++){const c=R.cust[i];if(!c){R.sp[i]-=dt;if(R.sp[i]<=0)R.cust[i]={T:rnd(L.tg),ing:rnd(L.ings||[0]),p:L.pat*PM(),max:L.pat*PM(),sh:rnd(['#4f9da6','#8e6bbf','#e07a5f','#6a994e']),out:0}}
+else if(c.out){c.out-=dt;if(c.out<=0){R.cust[i]=null;R.sp[i]=2+Math.random()*3}}
+else{c.p-=dt;if(c.p<=0){c.out=1.2;c.happy=-1;R.missed++;toast('Customer left! 😠',870,i*120+150,1.8);sfx.bad()}}}
+TS.forEach(t=>t.t+=dt);TS=TS.filter(t=>t.t<t.life);FX.forEach(f=>{f.x+=f.vx*dt;f.y+=f.vy*dt;f.vy+=300*dt;f.l-=dt});FX=FX.filter(f=>f.l>0);
+const m=Math.max(0,R.time)|0;$('#hl').textContent='🍽 '+L.n;$('#hm').textContent='💰 $'+G.money;$('#ht').textContent=mode==='chill'?'😌 Chill':'⏱ '+(m/60|0)+':'+String(m%60).padStart(2,'0');$('#ho').textContent='🧾 '+R.done+'/'+L.goal;$('#hs').textContent='😊 '+(R.served+R.missed?Math.round(100*R.served/(R.served+R.missed)):100)+'%'}
+// ---------- 3D rendering (Three.js) ----------
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.setSize(W,H,false);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const c3=renderer.domElement;c3.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%';
+stage.insertBefore(c3,cv);cv.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
+const scene=new THREE.Scene();scene.background=new THREE.Color('#5a525e');
+const cam=new THREE.PerspectiveCamera(32,W/H,.1,100);
+scene.add(new THREE.HemisphereLight('#fff3e0','#9a7a60',.8));
+const sun=new THREE.DirectionalLight('#fff0d0',.95);sun.position.set(5,14,8);sun.target.position.set(8,0,5);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-12,right:12,top:10,bottom:-10,near:1,far:40});sun.shadow.bias=-.0004;scene.add(sun,sun.target);
+const M=(c,r=.65,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const Bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d),Cy=(a,b,h,s=26,o=false)=>new THREE.CylinderGeometry(a,b,h,s,1,o),Sp=r=>new THREE.SphereGeometry(r,20,14);
+let sg=new THREE.Group();scene.add(sg);
+function mk(g,m,x,y,z,p){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;(p||sg).add(o);return o}
+function tex(draw,w,h,rx,ry){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'));const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=4;return t}
+const floorT=tex(g=>{g.fillStyle='#f7b45d';g.fillRect(0,0,128,128);g.fillStyle='#f0a043';g.fillRect(0,0,64,64);g.fillRect(64,64,64,64);g.strokeStyle='rgba(170,90,25,.4)';g.lineWidth=3;[[0,0,128],[0,0,64],[64,64,64]].forEach(a=>g.strokeRect(a[0],a[1],a[2],a[2]))},128,128,7.5,5);
+const brickM=(rx,ry)=>new THREE.MeshStandardMaterial({map:tex(g=>{g.fillStyle='#8a3a22';g.fillRect(0,0,128,64);g.fillStyle='#bb5a3c';for(let r=0;r<4;r++)for(let c=-1;c<3;c++)g.fillRect(c*64+(r%2?32:0)+2,r*16+2,60,12)},128,64,rx,ry),roughness:.9});
+// static environment
+const fl=mk(new THREE.PlaneGeometry(15,10),new THREE.MeshStandardMaterial({map:floorT,roughness:.5}),7.5,0,5,scene);fl.rotation.x=-Math.PI/2;fl.castShadow=false;
+const df=mk(new THREE.PlaneGeometry(1.7,10),M('#6a5b78',.9),15.95,0,5,scene);df.rotation.x=-Math.PI/2;df.castShadow=false;
+mk(Bx(17.4,1.9,.7),brickM(9,1),8,.95,-.35,scene);mk(Bx(17.4,.12,.82),M('#c8603f'),8,1.96,-.35,scene);
+mk(Bx(.7,.9,10.7),brickM(5,1),-.35,.45,4.65,scene);mk(Bx(.82,.12,10.7),M('#c8603f'),-.35,.96,4.65,scene);
+mk(Bx(17.4,.5,.6),brickM(9,1),8,.25,10.3,scene);mk(Bx(.16,.5,10.2),M('#c8603f'),15.08,.25,5,scene);
+for(let i=0;i<5;i++){mk(Bx(.5,.1,.5),M('#a8503a'),16.1,.3,2.5+2*(i%3)*(i<3),scene).visible=i<3;}
+[[16.25,.6],[16.25,9.5]].forEach(p=>{mk(Cy(.26,.2,.4),M('#b5623a'),p[0],.2,p[1],scene);for(let k=0;k<4;k++)mk(Sp(.22),M('#4f9a3a',.8),p[0]+(k%2-.5)*.2,.65+k*.1,p[1]+(k>1?.15:-.1),scene)});
+// camera fit
+const corners=[[-.7,1.9,-.7],[16.7,1.9,-.7],[-.7,0,10.3],[16.7,0,10.3]],v3=new THREE.Vector3(),wp=new THREE.Vector3();
+const pj=(X,Y,Z)=>{v3.set(X,Y,Z).project(cam);return[(v3.x+1)*W/2,(1-v3.y)*H/2]};
+function bb(){cam.updateMatrixWorld();let a=1e9,b=-1e9,c=1e9,d=-1e9;for(const q of corners){const [x,y]=pj(...q);a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);d=Math.max(d,y)}return{a,b,c,d}}
+(function(){const tg=new THREE.Vector3(8,0,5),dir=new THREE.Vector3(0,.85,.52).normalize();let dist=30;
+const place=z=>{tg.z=z;cam.position.copy(tg).addScaledVector(dir,dist);cam.lookAt(tg);const r=bb();return(r.c+r.d)/2};
+for(let k=0;k<3;k++){for(let i=0;i<8;i++){place(tg.z);const r=bb();dist*=Math.max((r.b-r.a)/(W-30),(r.d-r.c)/(H-150))}const z0=tg.z,y0=place(z0),y1=place(z0+1);place(z0+(332-y0)/(y1-y0))}})();
+// per-level models
+let potSauce,chopG,heldG,hl,pg,cobj=[],steam=[],heldK='',chopK='';
+function build3d(){scene.remove(sg);sg=new THREE.Group();scene.add(sg);cobj.forEach(o=>o&&scene.remove(o.g));cobj=[];steam=[];heldK=chopK='';
+const wood=M('#a8672b'),white=M('#f5f0e6',.4),pm=M('#5b646b',.3,.6);pm.side=THREE.DoubleSide;
+for(const s of S){const X=s.x+.5,Z=s.y+.5;mk(Bx(1,.8,1),M('#2b7d86'),X,.4,Z);
+mk(Bx(1.02,.09,1.02),M(s.k==='pot'?'#e0502e':s.k==='bin'?'#7b8790':s.k==='stall'?'#e8b96a':'#3aa3a8',.35),X,.845,Z);
+if(s.k==='stall'){mk(Bx(.78,.3,.7),wood,X,1.04,Z);[[-.2,-.12],[.05,-.14],[.22,-.05],[-.1,.15],[.13,.17]].forEach(p=>mk(Sp(.15),M('#e53935',.35),X+p[0],1.27,Z+p[1]))}
+else if(s.k==='chop'){mk(Bx(.82,.06,.62),M('#d9a066'),X,.92,Z);mk(Bx(.3,.02,.08),M('#cfd8dc',.2,.8),X-.2,.96,Z-.2);mk(Bx(.12,.03,.08),M('#5d4037'),X-.4,.96,Z-.2);chopG=new THREE.Group();chopG.position.set(X,.98,Z);sg.add(chopG)}
+else if(s.k==='pot'){mk(Cy(.34,.3,.3,28,true),pm,X,1.03,Z);mk(Cy(.3,.3,.02),pm,X,.9,Z);mk(Bx(.14,.05,.06),pm,X-.4,1.12,Z);mk(Bx(.14,.05,.06),pm,X+.4,1.12,Z);potSauce=mk(Cy(.31,.31,.02),M('#d92b1f',.3),X,.95,Z);for(let i=0;i<3;i++){const m=new THREE.Mesh(Sp(.07),new THREE.MeshBasicMaterial({color:'#fff',transparent:true,opacity:.4}));m.position.set(X+(i-1)*.1,1.3,Z);sg.add(m);steam.push(m)}}
+else if(s.k==='snk'){for(let i=0;i<4;i++)mk(Cy(.17,.17,.05),M('#d9a05b'),X-.15+.2*(i%2),.92+.05*(i>1?1:0),Z-.15+.3*(i>1?1:0))}else if(s.k==='bowls'){for(let i=0;i<3;i++)mk(Cy(.27,.15,.12),white,X,.95+i*.1,Z)}
+else if(s.k==='bin'){mk(Cy(.3,.26,.5),M('#4a545b'),X,1.1,Z);mk(Cy(.26,.26,.02),M('#111'),X,1.36,Z)}
+else if(s.k==='ctr'){mk(Cy(.3,.3,.03),white,X,.9,Z)}}
+hl=new THREE.Mesh(Bx(1.08,.06,1.08),new THREE.MeshBasicMaterial({color:'#ffd23f',transparent:true,opacity:.5}));hl.visible=false;sg.add(hl);
+if(pg)scene.remove(pg);pg=new THREE.Group();
+mk(Cy(.26,.3,.5),M('#4a7fd1',.6),0,.4,0,pg);mk(Bx(.3,.4,.05),M('#fff'),0,.4,.27,pg);mk(Sp(.22),M('#f4c9a0'),0,.85,0,pg);
+mk(Cy(.21,.22,.2),M('#fff',.5),0,1.1,0,pg);mk(Sp(.23),M('#fff',.5),0,1.2,0,pg);[-.08,.08].forEach(x=>mk(Sp(.03),M('#222'),x,.88,.2,pg));
+heldG=new THREE.Group();heldG.position.set(0,.75,.42);pg.add(heldG);scene.add(pg)}
+const _b=build;build=function(){_b();build3d()};
+function makeHeld(h){const g=new THREE.Group();if(h.t==='tom'){if(!h.ch){mk(Sp(.17),M('#e53935',.35),0,0,0,g);mk(Sp(.06),M('#4caf50'),0,.15,0,g)}else[[-.1,0],[.1,.02],[0,.1],[.02,-.1]].forEach(p=>mk(Bx(.1,.08,.1),M('#e53935',.4),p[0],0,p[1],g))}
+else{const b=new THREE.Mesh(new THREE.SphereGeometry(.22,20,10,0,7,Math.PI/2,Math.PI/2),new THREE.MeshStandardMaterial({color:'#f5f0e6',roughness:.4,side:THREE.DoubleSide}));b.castShadow=true;g.add(b);const f=h.a/L.D;if(f>0){const dp=f*.21,r=Math.sqrt(.22*.22-(.22-dp)*(.22-dp))*.97;const s=new THREE.Mesh(new THREE.CircleGeometry(r,24),M('#d92b1f',.3));s.rotation.x=-Math.PI/2;s.position.y=-.22+dp;g.add(s)}}return g}
+function mkCust(c,i){const g=new THREE.Group();mk(Cy(.2,.26,.5),M(c.sh,.6),0,.4,0,g);mk(Sp(.2),M('#f1c9a0'),0,.85,0,g);g.position.set(15.55,.12,2.5+2*i);g.rotation.y=-Math.PI/2;scene.add(g);return g}
+function getTarget(){let best=null,bd=46;for(const s of S){if(s.k==='blk')continue;const cx=Math.max(s.x*T,Math.min(P.x,s.x*T+T)),cy=Math.max(s.y*T,Math.min(P.y,s.y*T+T)),d=Math.hypot(P.x-cx,P.y-cy);if(d<bd){bd=d;best=s}}return best}
+function sync(t){if(!R||!P||!pg)return;pg.position.set(P.x/T,Math.abs(Math.sin(P.bob))*.06,P.y/T);if(Math.hypot(P.fx,P.fy)>.05)pg.rotation.y=Math.atan2(P.fx,P.fy);
+const h=P.held,hk=h?h.t+(h.u||0)+(h.ch?'c':'')+(h.a||0):'';if(hk!==heldK){heldK=hk;heldG.clear();if(h)heldG.add(makeHeld(h))}
+const ch=S.find(s=>s.k==='chop').item,ck=ch?(ch.u+(ch.ch?'c':'')):'';if(ck!==chopK){chopK=ck;chopG.clear();if(ch)chopG.add(makeHeld(ch))}
+potSauce.visible=R.pot>0;potSauce.position.y=.93+.16*R.pot/L.D;steam.forEach((m,i)=>{const f=(t*.5+i/3)%1;m.visible=R.pot>0;m.position.y=1.15+f*.6;m.material.opacity=(1-f)*.4});
+for(let i=0;i<L.slots;i++){const c=R.cust[i],o=cobj[i];if(o&&o.ref!==c){scene.remove(o.g);cobj[i]=null}if(c&&!cobj[i])cobj[i]={ref:c,g:mkCust(c,i)};if(cobj[i])cobj[i].g.position.y=.12+(c.happy===1?Math.abs(Math.sin(t*9))*.25:Math.sin(t*3+i)*.015)}
+const tg=state==='play'?getTarget():null;hl.visible=!!tg;if(tg){hl.position.set(tg.x+.5,.9,tg.y+.5);hl.material.opacity=.35+.2*Math.sin(t*8)}}
+// ---------- 2D overlay (labels, bubbles, toasts) ----------
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function fr(n,d,x,y,s,c='#3b2314'){ctx.fillStyle=ctx.strokeStyle=c;ctx.font=`700 ${s}px Fredoka,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';if(n===0||n===d){ctx.fillText(n?'1':'0',x,y);return}ctx.fillText(n,x,y-s*.5);ctx.lineWidth=Math.max(1.5,s/9);ctx.beginPath();ctx.moveTo(x-s*.45,y);ctx.lineTo(x+s*.45,y);ctx.stroke();ctx.fillText(d,x,y+s*.55)}
+function frU(u,D,x,y,s,c){const [n,d]=red(u,D);fr(n,d,x,y,s,c)}
+function em(e,x,y,s){ctx.font=s+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#000';ctx.fillText(e,x,y)}
+function bar(x,y,w,h,D,u,col){ctx.fillStyle='#0005';rr(x,y,w,h,h/2);ctx.fill();ctx.fillStyle=col;if(u>0){rr(x,y,w*u/D,h,h/2);ctx.fill()}ctx.strokeStyle='#fff8';ctx.lineWidth=1;for(let i=1;i<D;i++){ctx.beginPath();ctx.moveTo(x+w*i/D,y);ctx.lineTo(x+w*i/D,y+h);ctx.stroke()}}
+function badge(x,y,r){ctx.fillStyle='#0003';ctx.beginPath();ctx.arc(x+2,y+3,r,0,7);ctx.fill();ctx.fillStyle='#fffbe8';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()}
+function hint(){if(L.tut&&R.ts<TUT.length)return TUT[R.ts][0];if(P.held&&P.held.t==='snack')return 'Hand the 🍪 to a waiting customer for +15 seconds of patience';const h=P.held,ch=S.find(s=>s.k==='chop').item,ords=R.cust.filter(c=>c&&!c.out).map(c=>c.T);
+if(!h){if(ch)return ch.ch?'Pick up the chopped tomatoes 🍅':'Chopping… hang on!';if(R.pot===0)return 'Compare the stalls – the biggest fraction gives the most tomatoes!';return 'Grab a bowl 🥣, pick a cup below, then pour from the pot'}
+if(h.t==='tom')return h.ch?'Tip the tomatoes into the pot 🍲':'Put the tomatoes on the chopping board 🔪';
+if(ords.includes(h.a))return 'Perfect portion! Serve it at the counter ✅';
+if(h.a>Math.max(0,...ords))return 'Too much soup – no order is that big. Bin it 🗑️';
+return 'Pour cups at the pot until the bowl matches an order'}
+const DN={2:'halves',3:'thirds',4:'quarters',6:'sixths',12:'twelfths'};
+function drawWall(){if(!wall)return;const D=L.D,ds=[2,3,4,6,12].filter(d=>D%d===0),h=ds.length*22+34,x=8,y=H-150-h,hd=P.held&&P.held.t==='bowl'&&P.held.a>0,o=R.cust.find(c=>c&&!c.out),a=hd?P.held.a:o?o.T:0;
+ctx.fillStyle='#2a1a12cc';rr(x,y,236,h,10);ctx.fill();ctx.fillStyle='#ffe9b0';ctx.font='700 12px Fredoka';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText('📏 Fraction wall – '+(hd?'your bowl':'first order'),x+8,y+13);
+ds.forEach((d,i)=>{const ry=y+28+i*22,bx=x+68,bw=110;ctx.fillStyle='#fff';ctx.font='12px Fredoka';ctx.textAlign='left';ctx.fillText(DN[d],x+8,ry+7);ctx.fillStyle='#ffffff30';rr(bx,ry,bw,14,4);ctx.fill();ctx.save();rr(bx,ry,bw,14,4);ctx.clip();ctx.fillStyle='#e53935';ctx.fillRect(bx,ry,bw*a/D,14);ctx.restore();ctx.strokeStyle='#fff9';ctx.lineWidth=1;for(let j=1;j<d;j++){ctx.beginPath();ctx.moveTo(bx+bw*j/d,ry);ctx.lineTo(bx+bw*j/d,ry+14);ctx.stroke()}
+const k=a*d/D,ok=a>0&&Number.isInteger(k);ctx.font='700 13px Fredoka';ctx.fillStyle=ok?'#8df08d':'#ffffff66';ctx.textAlign='left';if(ok)ftxt(k+'/'+d,x+198,ry+7,12,'#8df08d');else{ctx.fillStyle='#ffffff66';ctx.fillText('–',x+192,ry+7)}})}
+function overlay(t){ctx.clearRect(0,0,W,H);if(!R||!S||state==='menu')return;const D=L.D;
+for(const s of S){if(s.k==='stall'){const u=R.lots[s.i],[x,y]=pj(s.x+.5,1.75,s.y+.5);badge(x,y,22);frU(u,D,x,y,15);ctx.fillStyle='#fff';ctx.font='700 13px Fredoka';ctx.textAlign='center';ctx.lineWidth=3;ctx.strokeStyle='#2a1a12';ctx.strokeText('$'+price(u),x,y+32);ctx.fillText('$'+price(u),x,y+32)}
+else if(s.k==='pot'){const [x,y]=pj(s.x+.5,1.9,s.y+.5);badge(x,y,19);frU(R.pot,D,x,y,13);bar(x-26,y+24,52,8,D,R.pot,'#e53935')}
+else if(s.k==='chop'&&s.item&&!s.item.ch){const [x,y]=pj(s.x+.5,1.45,s.y+.5);bar(x-24,y,48,8,1,s.p,'#7cb342')}}
+for(let i=0;i<L.slots;i++){const c=R.cust[i];if(!c)continue;const [hx,hy]=pj(15.55,1.15,2.5+2*i),r=c.p/c.max;const face=c.happy===1?'😍':c.happy===-1?'😡':r>.6?'😊':r>.3?'😐':'😠';em(face,hx,hy,34);
+if(!c.out){const bx=hx-30,by=hy-82;ctx.fillStyle='#0003';rr(bx-44+3,by+4,88,42,10);ctx.fill();const mt=P.held&&P.held.t==='bowl'&&P.held.a===c.T;ctx.fillStyle=mt?'#c9f4c4':'#fff';rr(bx-44,by,88,42,10);ctx.fill();ctx.beginPath();ctx.moveTo(bx+30,by+40);ctx.lineTo(bx+44,by+40);ctx.lineTo(bx+50,by+54);ctx.fill();frU(c.T,D,bx-24,by+17,14);if(red(c.T,D)[0]!==c.T){ctx.font='700 11px Fredoka';ctx.fillStyle='#8a5a2b';ctx.textAlign='center';ctx.fillText('= '+c.T+'/'+D,bx-24,by+36)}if(mt)em('✅',bx+46,by+4,18);bar(bx-4,by+9,40,9,D,c.T,'#e53935');ctx.fillStyle='#0003';rr(bx-4,by+26,40,7,3);ctx.fill();ctx.fillStyle=r>.5?'#66bb6a':r>.25?'#ffca28':'#ef5350';rr(bx-4,by+26,Math.max(2,40*r),7,3);ctx.fill()}}
+if(P.held&&heldG){heldG.getWorldPosition(wp);const [x,y]=pj(wp.x,wp.y+.42,wp.z),h=P.held;badge(x,y,15);if(h.t==='tom')frU(h.u,D,x,y,11);else{fr(h.a,D,x,y,11);const [n,d]=red(h.a,D);if(h.a>0&&n!==h.a){ctx.font='700 13px Fredoka';const tx='= '+n+'/'+d,w=ctx.measureText(tx).width+14;ctx.fillStyle='#2e7d32';rr(x-w/2,y+19,w,19,9);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,x,y+29)}}}
+FX.forEach(f=>{const [x,y]=pj(f.x/T,1.2,f.y/T);em(f.e,x,y,20)});
+TS.forEach(s=>{const [x,y]=pj(s.x/T,1.4,s.y/T);const a=Math.min(1,(s.life-s.t)*2);ctx.globalAlpha=a;ftxt(s.txt,x,y-s.t*28,18,'#fff','#2a1a12');ctx.globalAlpha=1});
+drawWall();if(L.tut&&R.ts<TUT.length&&state==='play'){let k=TUT[R.ts][1];if(typeof k==='function')k=k();const st=S.find(q=>q.k===k);if(st){const [ax,ay]=pj(st.x+.5,2.5+Math.sin(t*6)*.15,st.y+.5);em('👇',ax,ay-10,34)}}const hs=hint(),w=ftw(hs,17)+28;ctx.fillStyle='#2a1a12bb';rr(W/2-w/2,41,w,32,14);ctx.fill();ftxt(hs,W/2,57,17,'#ffe9b0')}
+function draw(t){sync(t);renderer.render(scene,cam);overlay(t)}
+function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;if(state==='play')update(dt);draw(ts/1000);requestAnimationFrame(loop)}
+// ===== v3 overrides: ingredients, tables, multi-pot, modes, bowl labels =====
+function rollAll(){const a=[];for(const g of [0,1,2]){const st=S.filter(s=>s.k==='stall'&&s.ing===g);if(!st.length)continue;const p=[...L.lots].sort(()=>Math.random()-.5);st.forEach((s,j)=>a[s.i]=p[j%p.length])}R.lots=a}
+function build(){S=[];let n=0;const add=(o,y)=>{for(const k in o)o[k].forEach(x=>{const e={x,y};if('TPG'.includes(k)){e.k='stall';e.ing='TPG'.indexOf(k);e.i=n++}else if(k==='c'){e.k='chop';e.item=null;e.p=0}else if(k==='o'){e.k='pot';e.amt=0;e.ing=-1}else if(k==='w')e.k='bowls';else e.k='bin';S.push(e)})};
+add(L.top,0);if(!L.tut)S.push({k:'snk',x:14,y:3});add(L.bot||{},8);for(let i=0;i<(L.tbl||0);i++)S.push({k:'tbl',x:0,y:1+i,item:null});for(let i=0;i<L.slots;i++)S.push({k:'ctr',x:14,y:2+2*i,i})}
+function bowlLbl(h){if(!h||h.t!=='bowl'||!h.a)return null;const D=L.D,[n2,d2]=red(h.a,D),ds=h.ds||[];if(ds.length===1){const d=ds[0],n=h.a*d/D;return{n,d,tag:n2!==n?[n2,d2]:null}}return{n:n2,d:d2,tag:null}}
+const ik=it=>it?it.t+it.ing+(it.ch?'c':'')+(it.a||0)+(it.u||0):'';
+function act(s){const h=P.held,D=L.D,sx=s.x*T+30,sy=s.y*T+30;
+if(s.k==='stall'){if(h)return toast('Hands full!');const u=R.lots[s.i],p=price(u);if(G.money<p)return toast('Need $'+p+'!',sx,sy+30);const grp=S.filter(q=>q.k==='stall'&&q.ing===s.ing).map(q=>R.lots[q.i]);G.money-=p;P.held={t:'tom',u,ing:s.ing,ch:false};R.dec++;if(u===Math.max(...grp))R.best++;toast('-$'+p,sx,sy+30);rollAll();sfx.pick()}
+else if(s.k==='chop'){if(h&&h.t==='tom'&&!h.ch&&!s.item){s.item=h;P.held=null;s.p=0;sfx.pick()}else if(!h&&s.item&&s.item.ch){P.held=s.item;s.item=null;sfx.pick()}else if(h&&h.t==='tom'&&h.ch)toast('Already chopped – to the pot!');else if(!h&&s.item)toast('Still chopping…',sx,sy+30)}
+else if(s.k==='tbl'){if(h&&!s.item){s.item=h;P.held=null;sfx.pick()}else if(!h&&s.item){P.held=s.item;s.item=null;sfx.pick()}else toast(h?'Table is busy':'Table is empty',sx+30,sy+30)}
+else if(s.k==='pot'){if(!h)return toast('Bring tomatoes or a bowl',sx,sy+40);if(h.t==='snack')return toast('Snacks are for customers 🍪');
+if(h.t==='tom'){if(!h.ch)return toast('Chop first! 🔪');if(s.amt>0&&s.ing!==h.ing)return toast('This pot holds a different soup – use another pot!',sx,sy+40);s.ing=h.ing;s.amt+=h.u;if(s.amt>D){const w=s.amt-D;R.waste+=w;s.amt=D;toast('Overflow! Wasted '+mixed(w,D),sx,sy+40);sfx.bad()}else sfx.pour();P.held=null}
+else{const c=L.cups[R.cup];if(s.amt<c)return toast('Not enough sauce in the pot!',sx,sy+40);if(h.a>0&&h.ing!==s.ing)return toast('Different soup – start a new bowl!');if(h.a+c>D)return toast('Bowl is full!');h.ing=s.ing;s.amt-=c;if(!s.amt)s.ing=-1;h.a+=c;h.ds=h.ds||[];const dc=D/gcd(c,D);if(!h.ds.includes(dc))h.ds.push(dc);R.pours++;R.lp=c;sfx.pour()}}
+else if(s.k==='snk'){if(h)return toast('Hands full!');if(G.money<5)return toast('Need $5!',sx,sy+30);G.money-=5;P.held={t:'snack'};toast('-$5',sx,sy+30);sfx.pick()}
+else if(s.k==='bowls'){if(h)toast('Hands full!');else{P.held={t:'bowl',a:0,ing:-1,ds:[]};sfx.pick()}}
+else if(s.k==='bin'){if(h){if(h.t!=='snack')R.waste+=h.t==='tom'?h.u:h.a;P.held=null;sfx.bad()}}
+else if(s.k==='ctr'){const c=R.cust[s.i];if(h&&h.t==='snack'){if(!c||c.out)return toast('No customer yet');if(c.snack)return toast('Already enjoying a snack 🍪',sx-40,sy-30);c.snack=1;c.p+=15;c.max=Math.max(c.max,c.p);R.fed=(R.fed||0)+1;P.held=null;toast('🍪 +15s patience!',sx-40,sy-30,1.8);return sfx.ok()}if(!h||h.t!=='bowl')return toast('Bring a bowl of soup!');if(!c||c.out)return toast('No customer yet');
+if(h.a>0&&h.ing!==c.ing)return toast('Wrong soup! They want '+ING[c.ing].n+' '+ING[c.ing].e,sx-40,sy-30);
+if(h.a===c.T){const rw=8+4*G.lv+Math.round(15*c.p/c.max);G.money+=rw;R.earned+=rw;R.done++;R.served++;c.out=1.2;c.happy=1;const l=bowlLbl(h);if(l&&l.tag){R.eq++;const q=l.n+'/'+l.d+' = '+(l.tag[1]===1?l.tag[0]:l.tag[0]+'/'+l.tag[1]);if(!R.eqL.includes(q))R.eqL.push(q);toast(q+' ✨ same amount!',sx-70,sy-62,2.6)}P.held=null;toast('+$'+rw,sx-40,sy-30,1.6);sfx.ok();for(let i=0;i<8;i++)FX.push({x:sx,y:sy,vx:(Math.random()-.5)*160,vy:-60-Math.random()*120,l:1,e:'🪙'})}
+else{toast(h.a<c.T?'Not enough soup 😕':'Too much soup 😮',sx-40,sy-30);sfx.bad()}}}
+function startLevel(i){G.lv=i;L=LV[i];R={pot:0,cust:[],sp:[0,2,4],lots:[],time:mode==='sw'?0:Math.round(L.time*1.6),done:0,earned:0,waste:0,pours:0,dec:0,best:0,served:0,missed:0,cup:0,bonus:0,ts:0,eq:0,eqL:[],lp:0};build();rollAll();P={x:440,y:330,fx:0,fy:1,held:null,bob:0};TS=[];FX=[];buildCups();state='brief';
+showOv(`<h2>${i?'Level '+i+': ':''}${L.n}</h2><p>${L.info}</p><p>${L.ings&&L.ings.length>1?L.ings.map(k=>ING[k].e+' '+ING[k].n).join(' · '):''}</p><button class="btn" onclick="closeOv();state='play'">Let's cook!</button>`)}
+function menu(){state='menu';showOv(`<h1>🍅 Fraction Kitchen</h1><p><b>Run the soup restaurant!</b> Serve each customer the exact portion (and soup) they order.</p>
+<ul><li>🛒 <b>Stalls</b> sell different fractions of a basket – compare them! Each stall sells one ingredient (🍅 🎃 🥬).</li><li>🔪 <b>Chop</b>, then tip into a <b>pot</b>. A pot holds one soup type, max 1 bowl.</li><li>🥣 Take a <b>bowl</b>, pick a <b>cup</b>, pour. The bowl label follows the cups you use.</li><li>🪑 <b>Tables</b> on the left store one item (tomatoes, chopped food or a bowl) for later.</li><li>📏 The <b>fraction wall</b> shows equal fractions line up.</li><li>🍪 Spend $5 at the <b>snack stand</b> (next to the customer counters) and hand a snack to a customer for +15 seconds of patience.</li></ul>
+<p><b>Move</b> WASD / arrows · <b>Act</b> Space / E · <b>Cups</b> keys 1–5 · <b>Pause</b> P · Touch: joystick + GO</p>
+<p><b>Choose a mode:</b></p><button class="btn" onclick="pickMode('timer')">⏱ Timer mode<br><small>relaxed countdown</small></button><button class="btn" onclick="pickMode('sw')">⏲ Stopwatch mode<br><small>how fast can you go?</small></button><button class="btn" onclick="pickMode('chill')">😌 Chill mode<br><small>no clock · customers 3× more patient</small></button>`)}
+function end(win){state='end';const sat=R.served+R.missed?R.served/(R.served+R.missed):1,tm=x=>(x/60|0)+':'+String(Math.floor(x%60)).padStart(2,'0');if(win&&mode==='timer'&&!R.bd){R.bd=1;R.bonus=Math.floor(R.time/5);G.money+=R.bonus;R.earned+=R.bonus}
+let stars=(win?1:0)+(win&&sat>=.75?1:0);if(win)stars+=mode==='sw'?(R.time<=L.goal*24?1:0):(R.waste<=L.D?1:0);G.bt=G.bt||{};if(win&&mode==='sw'&&(!G.bt[G.lv]||R.time<G.bt[G.lv]))G.bt[G.lv]=R.time;const last=G.lv===LV.length-1;if(win){G.done=G.done||{};G.done[G.lv]=1;G.st=G.st||{};G.st[G.lv]=Math.max(G.st[G.lv]||0,stars)}if(win)saveP();const all=[1,2,3,4,5,6].every(i=>G.done&&G.done[i]);
+showOv(`<h2>${win?'Level complete! 🎉':'Time\'s up!'}</h2><div style="font-size:1.8em">${'⭐'.repeat(stars)}${'☆'.repeat(3-stars)}</div>
+<table><tr><td>Orders served</td><td>${R.done} / ${L.goal}</td></tr>${mode==='chill'?'':`<tr><td>${mode==='sw'?'Your time':'Time left'}</td><td>${tm(Math.max(0,R.time))}${mode==='sw'&&G.bt[G.lv]?' (best '+tm(G.bt[G.lv])+')':''}</td></tr>`}<tr><td>Money earned</td><td>$${R.earned}${R.bonus?' (incl. $'+R.bonus+' speed bonus)':''}</td></tr><tr><td>Customer satisfaction</td><td>${Math.round(sat*100)}%</td></tr><tr><td>Sauce wasted</td><td>${mixed(R.waste,L.D)} bowl${R.waste>L.D?'s':''}</td></tr><tr><td>Cups poured (adding &amp; subtracting)</td><td>${R.pours}</td></tr>${L.tut?'':`<tr><td>Best stall chosen (comparing)</td><td>${R.best} of ${R.dec}</td></tr>`}<tr><td>Snacks given 🍪</td><td>${R.fed||0}</td></tr><tr><td>Equivalent fractions used</td><td>${R.eq}</td></tr></table>${R.eqL.length?`<p>🔎 You made: <b>${R.eqL.slice(0,3).join(' · ')}</b></p>`:''}
+${win&&!last?shop():''}${win?(all?'<h2>👨‍🍳 All six levels complete – you are a Fraction Chef!</h2>':'')+(!all&&!last?`<button class="btn" onclick="startLevel(${G.lv+1})">Next level ➜</button>`:'')+`<button class="btn" onclick="startLevel(G.lv)">🔁 Replay level</button>`+(all?'<button class="btn" onclick="levelSelect()">📋 Choose a level</button>':'')+'<button class="btn" onclick="menu()">Main menu</button>':`<button class="btn" onclick="startLevel(G.lv)">Try again</button><button class="btn" onclick="menu()">Main menu</button>`}`)}
+function levelSelect(){state='end';G.st=G.st||{};showOv('<h2>📋 Choose a level</h2><p>Mode: '+({timer:'⏱ Timer',sw:'⏲ Stopwatch',chill:'😌 Chill'})[mode]+'</p>'+LV.map((l,i)=>`<button class="btn" onclick="startLevel(${i})">${i?'Level '+i:'Tutorial'}<br><small>${l.n} ${'⭐'.repeat(G.st[i]||0)}</small></button>`).join('')+'<br><button class="btn" onclick="menu()">Main menu</button>')}
+// ---- 3D ----
+function makeHeld(h){const g=new THREE.Group(),col=h.ing>=0?ING[h.ing].c:'#e53935';if(h.t==='snack'){mk(Cy(.17,.17,.06),M('#d9a05b'),0,0,0,g);return g}if(h.t==='tom'){if(!h.ch){const b=mk(Sp(.17),M(col,.35),0,0,0,g);if(h.ing===1)b.scale.y=.8;mk(Sp(.06),M('#4caf50'),0,.15,0,g)}else[[-.1,0],[.1,.02],[0,.1],[.02,-.1]].forEach(p=>mk(Bx(.1,.08,.1),M(col,.4),p[0],0,p[1],g))}
+else{const b=new THREE.Mesh(new THREE.SphereGeometry(.22,20,10,0,7,Math.PI/2,Math.PI/2),new THREE.MeshStandardMaterial({color:'#f5f0e6',roughness:.4,side:THREE.DoubleSide}));b.castShadow=true;g.add(b);const f=h.a/L.D;if(f>0){const dp=f*.21,r=Math.sqrt(.22*.22-(.22-dp)*(.22-dp))*.97;const s=new THREE.Mesh(new THREE.CircleGeometry(r,24),M(col,.3));s.rotation.x=-Math.PI/2;s.position.y=-.22+dp;g.add(s)}}return g}
+function build3d(){scene.remove(sg);sg=new THREE.Group();scene.add(sg);cobj.forEach(o=>o&&scene.remove(o.g));cobj=[];heldK='';
+const wood=M('#a8672b'),white=M('#f5f0e6',.4),pm=M('#5b646b',.3,.6);pm.side=THREE.DoubleSide;
+for(const s of S){const X=s.x+.5,Z=s.y+.5;s.key='';mk(Bx(1,.8,1),M('#2b7d86'),X,.4,Z);
+mk(Bx(1.02,.09,1.02),M(s.k==='pot'?'#e0502e':s.k==='bin'?'#7b8790':s.k==='stall'?'#e8b96a':s.k==='tbl'?'#6cc9d6':'#3aa3a8',.35),X,.845,Z);
+if(s.k==='stall'){mk(Bx(.78,.3,.7),wood,X,1.04,Z);[[-.2,-.12],[.05,-.14],[.22,-.05],[-.1,.15],[.13,.17]].forEach(p=>{const b=mk(Sp(.15),M(ING[s.ing].c,.35),X+p[0],1.27,Z+p[1]);if(s.ing===1)b.scale.y=.8})}
+else if(s.k==='chop'){mk(Bx(.82,.06,.62),M('#d9a066'),X,.92,Z);mk(Bx(.3,.02,.08),M('#cfd8dc',.2,.8),X-.2,.96,Z-.2);mk(Bx(.12,.03,.08),M('#5d4037'),X-.4,.96,Z-.2);s.ig=new THREE.Group();s.ig.position.set(X,.98,Z);sg.add(s.ig)}
+else if(s.k==='tbl'){s.ig=new THREE.Group();s.ig.position.set(X,.92,Z);sg.add(s.ig)}
+else if(s.k==='pot'){mk(Cy(.34,.3,.3,28,true),pm,X,1.03,Z);mk(Cy(.3,.3,.02),pm,X,.9,Z);mk(Bx(.14,.05,.06),pm,X-.4,1.12,Z);mk(Bx(.14,.05,.06),pm,X+.4,1.12,Z);s.sm=M('#d92b1f',.3);s.sauce=mk(Cy(.31,.31,.02),s.sm,X,.95,Z);s.st=[0,1,2].map(i=>{const m=new THREE.Mesh(Sp(.07),new THREE.MeshBasicMaterial({color:'#fff',transparent:true,opacity:.4}));m.position.set(X+(i-1)*.1,1.3,Z);sg.add(m);return m})}
+else if(s.k==='snk'){for(let i=0;i<4;i++)mk(Cy(.17,.17,.05),M('#d9a05b'),X-.15+.2*(i%2),.92+.05*(i>1?1:0),Z-.15+.3*(i>1?1:0))}else if(s.k==='bowls'){for(let i=0;i<3;i++)mk(Cy(.27,.15,.12),white,X,.95+i*.1,Z)}
+else if(s.k==='bin'){mk(Cy(.3,.26,.5),M('#4a545b'),X,1.1,Z);mk(Cy(.26,.26,.02),M('#111'),X,1.36,Z)}
+else if(s.k==='ctr'){mk(Cy(.3,.3,.03),white,X,.9,Z)}}
+hl=new THREE.Mesh(Bx(1.08,.06,1.08),new THREE.MeshBasicMaterial({color:'#ffd23f',transparent:true,opacity:.5}));hl.visible=false;sg.add(hl);
+if(pg)scene.remove(pg);pg=new THREE.Group();
+mk(Cy(.26,.3,.5),M('#4a7fd1',.6),0,.4,0,pg);mk(Bx(.3,.4,.05),M('#fff'),0,.4,.27,pg);mk(Sp(.22),M('#f4c9a0'),0,.85,0,pg);
+mk(Cy(.21,.22,.2),M('#fff',.5),0,1.1,0,pg);mk(Sp(.23),M('#fff',.5),0,1.2,0,pg);[-.08,.08].forEach(x=>mk(Sp(.03),M('#222'),x,.88,.2,pg));
+heldG=new THREE.Group();heldG.position.set(0,.75,.42);pg.add(heldG);scene.add(pg)}
+function sync(t){if(!R||!P||!pg)return;pg.position.set(P.x/T,Math.abs(Math.sin(P.bob))*.06,P.y/T);if(Math.hypot(P.fx,P.fy)>.05)pg.rotation.y=Math.atan2(P.fx,P.fy);
+const h=P.held,hk=ik(h);if(hk!==heldK){heldK=hk;heldG.clear();if(h)heldG.add(makeHeld(h))}
+for(const s of S){if(s.ig){const k=ik(s.item);if(k!==s.key){s.key=k;s.ig.clear();if(s.item){const g=makeHeld(s.item);g.position.y=.2;s.ig.add(g)}}}
+if(s.k==='pot'){s.sauce.visible=s.amt>0;s.sauce.position.y=.93+.16*s.amt/L.D;s.sm.color.set(s.ing>=0?ING[s.ing].c:'#555');s.st.forEach((m,i)=>{const f=(t*.5+i/3)%1;m.visible=s.amt>0;m.position.y=1.15+f*.6;m.material.opacity=(1-f)*.4})}}
+for(let i=0;i<L.slots;i++){const c=R.cust[i],o=cobj[i];if(o&&o.ref!==c){scene.remove(o.g);cobj[i]=null}if(c&&!cobj[i])cobj[i]={ref:c,g:mkCust(c,i)};if(cobj[i])cobj[i].g.position.y=.12+(c.happy===1?Math.abs(Math.sin(t*9))*.25:Math.sin(t*3+i)*.015)}
+const tg=state==='play'?getTarget():null;hl.visible=!!tg;if(tg){hl.position.set(tg.x+.5,.9,tg.y+.5);hl.material.opacity=.35+.2*Math.sin(t*8)}}
+// ---- overlay ----
+function bowlBadge(x,y,h){const l=bowlLbl(h);badge(x,y,15);if(!l){fr(0,L.D,x,y,11);return}fr(l.n,l.d,x,y,11);if(l.tag){const tx='= '+(l.tag[1]===1?l.tag[0]:l.tag[0]+'/'+l.tag[1]),w=ftw(tx,13)+14;ctx.fillStyle='#2e7d32';rr(x-w/2,y+18,w,32,12);ctx.fill();ftxt(tx,x,y+34,13,'#fff')}}
+function overlay(t){ctx.clearRect(0,0,W,H);if(!R||!S||state==='menu')return;const D=L.D;
+for(const s of S){if(s.k==='stall'){const u=R.lots[s.i],[x,y]=pj(s.x+.5,1.75,s.y+.5);badge(x,y,22);frU(u,D,x,y,15);if(L.ings&&L.ings.length>1)em(ING[s.ing].e,x,y-33,22);ctx.fillStyle='#fff';ctx.font='700 13px Fredoka';ctx.textAlign='center';ctx.lineWidth=3;ctx.strokeStyle='#2a1a12';ctx.strokeText('$'+price(u),x,y+32);ctx.fillText('$'+price(u),x,y+32)}
+else if(s.k==='pot'){const [x,y]=pj(s.x+.5,1.9,s.y+.5);badge(x,y,19);frU(s.amt,D,x,y,13);if(s.ing>=0)em(ING[s.ing].e,x,y-27,20);bar(x-26,y+24,52,8,D,s.amt,s.ing>=0?ING[s.ing].c:'#888')}
+else if(s.k==='chop'&&s.item&&!s.item.ch){const [x,y]=pj(s.x+.5,1.45,s.y+.5);bar(x-24,y,48,8,1,s.p,'#7cb342')}
+else if(s.k==='snk'){const [x,y]=pj(s.x+.5,1.6,s.y+.5);em('🍪',x,y-4,28);ctx.fillStyle='#fff';ctx.font='700 13px Fredoka';ctx.textAlign='center';ctx.lineWidth=3;ctx.strokeStyle='#2a1a12';ctx.strokeText('$5',x,y+20);ctx.fillText('$5',x,y+20)}
+else if(s.k==='tbl'&&s.item&&s.item.t==='bowl'&&s.item.a>0){const [x,y]=pj(s.x+.5,1.5,s.y+.5);bowlBadge(x,y,s.item)}}
+for(let i=0;i<L.slots;i++){const c=R.cust[i];if(!c)continue;const [hx,hy]=pj(15.55,1.15,2.5+2*i),r=c.p/c.max;const face=c.happy===1?'😍':c.happy===-1?'😡':r>.6?'😊':r>.3?'😐':'😠';em(face,hx,hy,34);
+if(!c.out){const bx=hx-30,by=hy-94,mt=P.held&&P.held.t==='bowl'&&P.held.a===c.T&&P.held.ing===c.ing;ctx.fillStyle='#0003';rr(bx-50+3,by+4,100,54,10);ctx.fill();ctx.fillStyle=mt?'#c9f4c4':'#fff';rr(bx-50,by,100,54,10);ctx.fill();ctx.beginPath();ctx.moveTo(bx+36,by+52);ctx.lineTo(bx+50,by+52);ctx.lineTo(bx+56,by+66);ctx.fill();
+em(ING[c.ing].e,bx-35,by+20,24);frU(c.T,D,bx-9,by+17,14);if(red(c.T,D)[0]!==c.T)ftxt('= '+c.T+'/'+D,bx-9,by+41,11,'#8a5a2b');
+bar(bx+10,by+9,38,9,D,c.T,ING[c.ing].c);ctx.fillStyle='#0003';rr(bx+10,by+27,38,7,3);ctx.fill();ctx.fillStyle=r>.5?'#66bb6a':r>.25?'#ffca28':'#ef5350';rr(bx+10,by+27,Math.max(2,38*r),7,3);ctx.fill();if(mt)em('✅',bx+50,by+4,18)}}
+if(P.held&&heldG){heldG.getWorldPosition(wp);const [x,y]=pj(wp.x,wp.y+.42,wp.z),h=P.held;if(h.t==='tom'){badge(x,y,15);frU(h.u,D,x,y,11)}else if(h.t==='snack')em('🍪',x,y,26);else bowlBadge(x,y,h)}
+FX.forEach(f=>{const [x,y]=pj(f.x/T,1.2,f.y/T);em(f.e,x,y,20)});
+TS.forEach(s=>{const [x,y]=pj(s.x/T,1.4,s.y/T);const a=Math.min(1,(s.life-s.t)*2);ctx.globalAlpha=a;ftxt(s.txt,x,y-s.t*28,18,'#fff','#2a1a12');ctx.globalAlpha=1});
+drawWall();if(L.tut&&R.ts<TUT.length&&state==='play'){let k=TUT[R.ts][1];if(typeof k==='function')k=k();const st=S.find(q=>q.k===k);if(st){const [ax,ay]=pj(st.x+.5,2.5+Math.sin(t*6)*.15,st.y+.5);em('👇',ax,ay-10,34)}}
+const hs=hint(),w=ftw(hs,17)+28;ctx.fillStyle='#2a1a12bb';rr(W/2-w/2,41,w,32,14);ctx.fill();ftxt(hs,W/2,57,17,'#ffe9b0')}
+
+// ===== v4: every fraction drawn vertically =====
+const VF={'½':'1/2','¼':'1/4','¾':'3/4','⅓':'1/3','⅔':'2/3','⅙':'1/6','⅚':'5/6','⅛':'1/8'};
+const nv=t=>t.replace(/[½¼¾⅓⅔⅙⅚⅛]/g,c=>VF[c]);
+function vf(h){return h.split(/(<[^>]*>)/).map((p,i)=>i%2?p:nv(p).replace(/(\d+)\/(\d+)/g,'<span class=f><i>$1</i><i>$2</i></span>')).join('')}
+function showOv(h){ov.innerHTML='<div class="card">'+vf(h)+'</div>';ov.style.display='flex'}
+function fparts(str,s){const F=`700 ${s}px Fredoka,sans-serif`,G2=`700 ${s*.78}px Fredoka,sans-serif`;return nv(str).split(/(\d+\/\d+)/).filter(x=>x!=='').map(p=>{if(/^\d+\/\d+$/.test(p)){const [n,d]=p.split('/');ctx.font=G2;const w=Math.max(ctx.measureText(n).width,ctx.measureText(d).width)+6;return{f:1,n,d,w}}ctx.font=F;return{t:p,w:ctx.measureText(p).width}})}
+function ftw(str,s){return fparts(str,s).reduce((a,p)=>a+p.w,0)}
+function ftxt(str,x,y,s,fill,stroke){const ps=fparts(str,s),fs=s*.78;let cx=x-ps.reduce((a,p)=>a+p.w,0)/2;ctx.textBaseline='middle';ctx.textAlign='center';ctx.lineJoin='round';
+for(const p of ps){const mx=cx+p.w/2;if(p.f){ctx.font=`700 ${fs}px Fredoka,sans-serif`;if(stroke){ctx.lineWidth=4;ctx.strokeStyle=stroke;ctx.strokeText(p.n,mx,y-fs*.5);ctx.strokeText(p.d,mx,y+fs*.55)}ctx.fillStyle=ctx.strokeStyle=fill;ctx.fillText(p.n,mx,y-fs*.5);ctx.fillText(p.d,mx,y+fs*.55);ctx.lineWidth=Math.max(1.5,fs/9);ctx.beginPath();ctx.moveTo(mx-p.w/2+2,y);ctx.lineTo(mx+p.w/2-2,y);ctx.stroke()}
+else{ctx.font=`700 ${s}px Fredoka,sans-serif`;if(stroke){ctx.lineWidth=4;ctx.strokeStyle=stroke;ctx.strokeText(p.t,mx,y)}ctx.fillStyle=fill;ctx.fillText(p.t,mx,y)}cx+=p.w}}
+// ===== progress tracking (per mode) =====
+let PRG={};try{PRG=JSON.parse(localStorage.getItem('fk_prog'))||{}}catch(e){PRG={}}
+function savePRG(){try{localStorage.setItem('fk_prog',JSON.stringify(PRG))}catch(e){}}
+function saveP(){PRG[mode]={lv:G.lv,money:G.money,up:G.up,done:G.done,st:G.st,bt:G.bt};savePRG()}
+function nextLv(g){for(let i=0;i<LV.length;i++)if(!(g.done&&g.done[i]))return i;return -1}
+function newGame(m){mode=m;G={lv:0,money:20,up:{boots:0,chop:0}};delete PRG[m];savePRG();startLevel(0)}
+function contP(m,n){mode=m;G=JSON.parse(JSON.stringify(PRG[m]));G.lv=Math.max(0,n);if(n<0)levelSelect();else startLevel(n)}
+function pickMode(m){mode=m;const g=PRG[m];if(!g||!g.done||!Object.keys(g.done).length)return newGame(m);const n=nextLv(g),nm={timer:'⏱ Timer',sw:'⏲ Stopwatch',chill:'😌 Chill'}[m];
+showOv(`<h2>Welcome back! 👋</h2><p>${nm} mode – you have completed ${n<0?'all the levels':n===1?'the tutorial':'up to Level '+(n-1)}. Saved money: $${g.money}</p>`+(n<0?`<button class="btn" onclick="contP('${m}',-1)">📋 Choose a level</button>`:`<button class="btn" onclick="contP('${m}',${n})">▶ Continue from ${n?'Level '+n:'the Tutorial'}</button>`)+`<button class="btn" onclick="newGame('${m}')">🔄 Restart from the beginning</button><button class="btn" onclick="menu()">⬅ Back</button>`)}
+// ===== background music (put relaxloop.mp3 in the same folder as this HTML file) =====
+const bgm=new Audio('relaxloop.mp3');bgm.loop=true;bgm.volume=.35;bgm.preload='auto';let bgmOK=true,bgmGo=false;
+bgm.addEventListener('error',()=>{bgmOK=false});
+function bgmUpdate(){if(!bgmGo)return;if(muted||!bgmOK||document.hidden)bgm.pause();else{const q=bgm.play();if(q&&q.catch)q.catch(()=>{})}}
+['pointerdown','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{if(!bgmGo){bgmGo=true;bgmUpdate()}},{passive:true}));
+document.addEventListener('visibilitychange',bgmUpdate);
+menu();requestAnimationFrame(loop);
+</script></body></html>
