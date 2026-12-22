@@ -35,7 +35,7 @@ table{margin:.5em auto;border-collapse:collapse;font-size:1em}td{padding:.2em .8
 <div id="wrap"><div id="stage">
 <canvas id="c"></canvas>
 <div id="hud"><span id="hl"></span><span class="sp"></span><span id="hm"></span><span id="ht"></span><span id="ho"></span><span id="hs"></span>
-<button class="ib" id="bw">📏</button><button class="ib" id="bp">⏸</button><button class="ib" id="br">🔄</button><button class="ib" id="bs">🔊</button></div>
+<button class="ib" id="bm" title="Switch music">🎺</button><button class="ib" id="bw">📏</button><button class="ib" id="bp">⏸</button><button class="ib" id="br">🔄</button><button class="ib" id="bs">🔊</button></div>
 <div id="cups"></div>
 <div id="joy"><div id="knob"></div></div><button id="act">GO</button>
 <div id="ov"></div>
@@ -262,7 +262,7 @@ showOv(`<h2>${i?'Level '+i+': ':''}${L.n}</h2><p>${L.info}</p><p>${L.ings&&L.ing
 function menu(){state='menu';showOv(`<h1>🍅 Fraction Kitchen</h1><p><b>Run the soup restaurant!</b> Serve each customer the exact portion (and soup) they order.</p>
 <ul><li>🛒 <b>Stalls</b> sell different fractions of a basket – compare them! Each stall sells one ingredient (🍅 🎃 🥬).</li><li>🔪 <b>Chop</b>, then tip into a <b>pot</b>. A pot holds one soup type, max 1 bowl.</li><li>🥣 Take a <b>bowl</b>, pick a <b>cup</b>, pour. The bowl label follows the cups you use.</li><li>🪑 <b>Tables</b> on the left store one item (tomatoes, chopped food or a bowl) for later.</li><li>📏 The <b>fraction wall</b> shows equal fractions line up.</li><li>🍪 Spend $5 at the <b>snack stand</b> (next to the customer counters) and hand a snack to a customer for +15 seconds of patience.</li></ul>
 <p><b>Move</b> WASD / arrows · <b>Act</b> Space / E · <b>Cups</b> keys 1–5 · <b>Pause</b> P · Touch: joystick + GO</p>
-<p><b>Choose a mode:</b></p><button class="btn" onclick="pickMode('timer')">⏱ Timer mode<br><small>relaxed countdown</small></button><button class="btn" onclick="pickMode('sw')">⏲ Stopwatch mode<br><small>how fast can you go?</small></button><button class="btn" onclick="pickMode('chill')">😌 Chill mode<br><small>no clock · customers 3× more patient</small></button>`)}
+<p>🎵 Music: <button class="ib" style="background:#e4572e;color:#fff" onclick="setTrack('upbeat.mp3')">🎺 Upbeat funk</button> <button class="ib" style="background:#e4572e;color:#fff" onclick="setTrack('relaxloop.mp3')">🎷 Relaxed jazz</button></p><p><b>Choose a mode:</b></p><button class="btn" onclick="pickMode('timer')">⏱ Timer mode<br><small>relaxed countdown</small></button><button class="btn" onclick="pickMode('sw')">⏲ Stopwatch mode<br><small>how fast can you go?</small></button><button class="btn" onclick="pickMode('chill')">😌 Chill mode<br><small>no clock · customers 3× more patient</small></button>`)}
 function end(win){state='end';const sat=R.served+R.missed?R.served/(R.served+R.missed):1,tm=x=>(x/60|0)+':'+String(Math.floor(x%60)).padStart(2,'0');if(win&&mode==='timer'&&!R.bd){R.bd=1;R.bonus=Math.floor(R.time/5);G.money+=R.bonus;R.earned+=R.bonus}
 let stars=(win?1:0)+(win&&sat>=.75?1:0);if(win)stars+=mode==='sw'?(R.time<=L.goal*24?1:0):(R.waste<=L.D?1:0);G.bt=G.bt||{};if(win&&mode==='sw'&&(!G.bt[G.lv]||R.time<G.bt[G.lv]))G.bt[G.lv]=R.time;const last=G.lv===LV.length-1;if(win){G.done=G.done||{};G.done[G.lv]=1;G.st=G.st||{};G.st[G.lv]=Math.max(G.st[G.lv]||0,stars)}if(win)saveP();const all=[1,2,3,4,5,6].every(i=>G.done&&G.done[i]);
 showOv(`<h2>${win?'Level complete! 🎉':'Time\'s up!'}</h2><div style="font-size:1.8em">${'⭐'.repeat(stars)}${'☆'.repeat(3-stars)}</div>
@@ -331,11 +331,14 @@ function newGame(m){mode=m;G={lv:0,money:20,up:{boots:0,chop:0}};delete PRG[m];s
 function contP(m,n){mode=m;G=JSON.parse(JSON.stringify(PRG[m]));G.lv=Math.max(0,n);if(n<0)levelSelect();else startLevel(n)}
 function pickMode(m){mode=m;const g=PRG[m];if(!g||!g.done||!Object.keys(g.done).length)return newGame(m);const n=nextLv(g),nm={timer:'⏱ Timer',sw:'⏲ Stopwatch',chill:'😌 Chill'}[m];
 showOv(`<h2>Welcome back! 👋</h2><p>${nm} mode – you have completed ${n<0?'all the levels':n===1?'the tutorial':'up to Level '+(n-1)}. Saved money: $${g.money}</p>`+(n<0?`<button class="btn" onclick="contP('${m}',-1)">📋 Choose a level</button>`:`<button class="btn" onclick="contP('${m}',${n})">▶ Continue from ${n?'Level '+n:'the Tutorial'}</button>`)+`<button class="btn" onclick="newGame('${m}')">🔄 Restart from the beginning</button><button class="btn" onclick="menu()">⬅ Back</button>`)}
-// ===== background music (put relaxloop.mp3 in the same folder as this HTML file) =====
-const bgm=new Audio('relaxloop.mp3');bgm.loop=true;bgm.volume=.35;bgm.preload='auto';let bgmOK=true,bgmGo=false;
+// ===== background music: upbeat.mp3 (default, funky) and relaxloop.mp3 (slow jazz) in the same folder as this HTML file =====
+let trk='upbeat.mp3';try{const t=localStorage.getItem('fk_trk');if(t==='relaxloop.mp3')trk=t}catch(e){}
+const bgm=new Audio(trk);bgm.loop=true;bgm.volume=.35;bgm.preload='auto';let bgmOK=true,bgmGo=false;
 bgm.addEventListener('error',()=>{bgmOK=false});
 function bgmUpdate(){if(!bgmGo)return;if(muted||!bgmOK||document.hidden)bgm.pause();else{const q=bgm.play();if(q&&q.catch)q.catch(()=>{})}}
 ['pointerdown','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{if(!bgmGo){bgmGo=true;bgmUpdate()}},{passive:true}));
 document.addEventListener('visibilitychange',bgmUpdate);
+function setTrack(t){trk=t;try{localStorage.setItem('fk_trk',t)}catch(e){}bgmOK=true;bgm.src=t;bgm.load();bgmUpdate();$('#bm').textContent=t==='upbeat.mp3'?'🎺':'🎷'}
+$('#bm').textContent=trk==='upbeat.mp3'?'🎺':'🎷';$('#bm').onclick=()=>setTrack(trk==='upbeat.mp3'?'relaxloop.mp3':'upbeat.mp3');
 menu();requestAnimationFrame(loop);
 </script></body></html>
